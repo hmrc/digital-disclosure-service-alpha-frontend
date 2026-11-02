@@ -39,6 +39,7 @@ POST       /nrs/retry/:id           uk.gov.hmrc.digitaldisclosureservicealphafro
 
 # Config-driven calculations prototype
 GET        /calculations                    uk.gov.hmrc.digitaldisclosureservicealphafrontend.controllers.CalculationsController.home
+GET        /calculations/start-with-cesa  uk.gov.hmrc.digitaldisclosureservicealphafrontend.controllers.CalculationsController.startWithCesa(utr: String)
 GET        /calculations/start/:optionId    uk.gov.hmrc.digitaldisclosureservicealphafrontend.controllers.CalculationsController.start(optionId: String)
 GET        /calculations/config             uk.gov.hmrc.digitaldisclosureservicealphafrontend.controllers.CalculationsController.config
 POST       /calculations/config             uk.gov.hmrc.digitaldisclosureservicealphafrontend.controllers.CalculationsController.saveConfig
@@ -51,3 +52,6 @@ GET        /calculations/result             uk.gov.hmrc.digitaldisclosureservice
 GET        /calculations/graph              uk.gov.hmrc.digitaldisclosureservicealphafrontend.controllers.CalculationsController.graph
 GET        /calculations/reset-answers      uk.gov.hmrc.digitaldisclosureservicealphafrontend.controllers.CalculationsController.resetAnswers
 
+
+# CESA (Self Assessment)
+GET        /cesa                            uk.gov.hmrc.digitaldisclosureservicealphafrontend.controllers.CesaController.lookup(utr: Option[String] ?= None)

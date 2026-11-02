@@ -585,6 +585,68 @@ Use the **Simulate NRS outcome** control on the start page to exercise success, 
 
 ---
 
+## CESA (Self Assessment) tax history
+
+CESA holds a taxpayer's Self Assessment history. In DDS it comes **before** the calculation: it shows what tax was
+charged in past years, what the taxpayer has already paid, what they still owe, and any enquiry or hold on
+repayments. That history then feeds the calculation ("we can see you paid £X for this year").
+
+```
+/cesa?utr=...                         per tax year: return filed?  income declared  tax charged  paid  still owed
+                                      + open enquiries and No Repayment Signals (NRS 1-7)
+        │  "Start a calculation with this history"
+        ▼
+/calculations/start-with-cesa?utr=    starts Option 2 with the history on the session and fills in, per tax year:
+                                        alreadyDeclaredIncome  <- income declared
+                                        taxAlreadyPaid         <- tax paid
+                                        selfEmploymentBusinessName <- trade name
+        ▼
+calculation                           tax due = tax on (declared + disclosed income) - tax already paid
+```
+
+Locally CESA is [cesa-stub](https://github.com/hmrc/cesa-stub) on `:8084`. Its `dds-calc-user` test user has
+2015-16 to 2017-18 with tax charged, paid and owed, an open S9A enquiry and NRS 4/5 on 2016-17.
+
+### Trying it locally
+
+```bash
+# terminal 1: from the cesa-stub directory
+sbt "run 8084"
+
+# terminal 2: from this repo
+sbt run
+```
+
+Open `http://localhost:9000/digital-disclosure-service-alpha-frontend/cesa`, choose `dds-calc-user`, then
+**Start a calculation with this history**. On the "income already declared" and "tax already paid" questions for
+each year the calculation shows CESA's figures and has filled them in.
+
+### How it works
+
+- `TaxHistorySource` — where the history comes from. `CesaTaxHistoryService` implements it against CESA today; the
+  Individual Self Assessment Liabilities API (ETMP) would replace it after the CESA migration without page changes.
+- `CesaTaxHistoryService` — GETs the root, calendar, returns, `account/tax-years`, `signals`, taxpayer and trade
+  through `CesaConnector`; `CesaTaxHistoryParser` maps them to the calculation's tax years (`1617` → `2016-17`) and
+  income types (`self_employment` → `selfEmployment`).
+- `CesaPrefill` — the answers CESA fills in. `CalculationsSessionService.attachCesaHistory` stores the history on
+  the session (`SessionState.cesa`) and puts those answers back after config saves and resets.
+- Calculation spec **1.6.0** counts `alreadyDeclaredIncome` as income, so allowances and bands apply to the whole
+  year and `taxAlreadyPaid` is subtracted from the tax on all of it.
+- `account/tax-years` and `signals` are shapes invented for the alpha; the real ones depend on the ETMP API.
+- **No Repayment Signals** (NRS 1-7) are repayment holds; they are not the Non-Repudiation Store PoC above.
+  The alpha shows them; it does not yet block repayments or change the penalty for an open enquiry.
+
+### Key code
+
+- `controllers/CesaController` / `views/CesaLookupPage` — `GET /cesa?utr=...`
+- `calculations/downstream/` — `TaxHistorySource`, `CesaTaxHistoryService`, `CesaTaxHistoryParser`, `CesaPrefill`
+- `calculations/model/CesaTaxHistory` — the history model (years, payments, enquiries, repayment signals)
+- `CalculationsController.startWithCesa` — starts the calculation from the CESA page
+- Tests: `CesaTaxHistoryParserSpec`, `CesaPrefillSpec`, `CalculationsSessionServiceSpec`, `CalculationsControllerSpec`,
+  `it/.../CesaTaxHistoryIntegrationSpec` (WireMock stands in for cesa-stub)
+
+---
+
 ## Project Structure
 
 The PoC code is organised by responsibility. Upscan-related files are grouped with the file-upload flow; payments files with the OPS flow; NRS files with evidencing.
@@ -611,12 +673,14 @@ app/
       EtmpChargeConnector.scala        — stubbed corporate-tier raise-charge (returns charge reference)
       ChargeNotificationConnector.scala — charge-ref notification to corporate tier
       NrsConnector.scala               — NRS submit (in-process stub or HTTP)
+      CesaConnector.scala              — CESA Self Assessment GETs (cesa-stub locally)
     controllers/
       UpscanController.scala           — Upload pages and flows
       UpscanCallbackController.scala   — Receives async callbacks from Upscan
       PaymentsController.scala         — Raise charge, start payment, persist + handle return
       NrsController.scala              — NRS demo hub, submit, result, retry
       CalculationsController.scala     — Config, task list, questions, CYA and result flow
+      CesaController.scala             — CESA tax history page by UTR
       actions/
         AuthenticatedAction.scala      — Requires a session; redirects to sign-in otherwise
     models/
@@ -643,6 +707,7 @@ app/
       NrsDemoPage.scala.html           — NRS landing page
       NrsStartPage.scala.html          — Declaration + disclosure form
       NrsResultPage.scala.html         — NRS result page (Submitted / Queued / Failed)
+      CesaLookupPage.scala.html        — CESA tax history by year, enquiries and repayment holds
       calculations/                    — Config, task list, question, graph and result pages
 conf/
   app.routes                           — Routes (incl. CSRF-exempt Upscan callback)
